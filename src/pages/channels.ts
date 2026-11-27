@@ -1,11 +1,15 @@
 import { ApiError } from '../api/client'
 import type { Channel } from '../api/types'
 
-export type CompanyTab = 'invoices' | 'certificates' | 'xero'
+export type CompanyTab = 'invoices' | 'certificates' | 'xero' | 'users'
 
-/** The Xero tab only exists for a company that fiscalizes through Xero: its endpoints answer 409 otherwise. */
-export function tabsFor(channel: Channel): CompanyTab[] {
-  return channel === 'xero' ? ['invoices', 'certificates', 'xero'] : ['invoices', 'certificates']
+/**
+ * The Xero tab only exists for a company that fiscalizes through Xero: its endpoints answer 409 otherwise.
+ * The Users tab only for who may see the users (viewUsers).
+ */
+export function tabsFor(channel: Channel, withUsers = false): CompanyTab[] {
+  const tabs: CompanyTab[] = channel === 'xero' ? ['invoices', 'certificates', 'xero'] : ['invoices', 'certificates']
+  return withUsers ? [...tabs, 'users'] : tabs
 }
 
 /** A xero company gets its invoices from Xero; POST /invoices answers 409 for it. */
@@ -14,8 +18,8 @@ export function canFiscalizeByHand(channel: Channel): boolean {
 }
 
 /** The tab to show: the requested one if this channel has it, else the invoices. */
-export function visibleTab(requested: string | null, channel: Channel): CompanyTab {
-  return tabsFor(channel).find((t) => t === requested) ?? 'invoices'
+export function visibleTab(requested: string | null, channel: Channel, withUsers = false): CompanyTab {
+  return tabsFor(channel, withUsers).find((t) => t === requested) ?? 'invoices'
 }
 
 export interface SwitchRefusal {

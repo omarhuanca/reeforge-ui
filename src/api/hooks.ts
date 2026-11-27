@@ -4,6 +4,9 @@ import type {
   Certificate,
   Channel,
   Company,
+  CompanyUser,
+  Me,
+  Role,
   TaxRate,
   DeleteCertificateResult,
   Invoice,
@@ -18,6 +21,51 @@ export const login = (email: string, password: string) =>
   api<{ data: NewToken }>('/auth/login', { method: 'POST', body: { email, password }, auth: false })
 
 export const logout = () => api('/auth/token', { method: 'DELETE' })
+
+/** The signed-in user and their companies with the role in each. */
+export const useMe = (enabled = true) =>
+  useQuery({ queryKey: ['me'], queryFn: () => api<{ data: Me }>('/auth/me').then((r) => r.data), enabled, staleTime: 60_000 })
+
+/** Asks for a link to set a new password; answers the same whether the email has an account or not. */
+export const forgotPassword = (email: string) =>
+  api<{ message: string }>('/auth/password/forgot', { method: 'POST', body: { email }, auth: false })
+
+/** An existing account joins a company it was invited to (token from the email). */
+export const joinCompany = (companyId: number, token: string) =>
+  api<{ data: { id: number; business_name: string; role: Role } }>(`/invitations/${companyId}/accept`, { method: 'POST', body: { token } })
+
+// ---- Roles and users of a company
+export const useRoles = () =>
+  useQuery({ queryKey: ['roles'], queryFn: () => api<{ data: Role[] }>('/roles').then((r) => r.data), staleTime: Infinity })
+
+export const useCompanyUsers = (companyId: number, enabled = true) =>
+  useQuery({ queryKey: ['company-users', companyId], queryFn: () => api<{ data: CompanyUser[] }>(`/companies/${companyId}/users`).then((r) => r.data), enabled })
+
+export function useInviteUser(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ email, name, role }: { email: string; name: string; role: Pick<Role, 'id' | 'key'> }) =>
+      api<{ data: CompanyUser }>(`/companies/${companyId}/users`, { method: 'POST', body: { email, name, role: { id: role.id, key: role.key } } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['company-users', companyId] }),
+  })
+}
+
+export function useChangeRole(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, role }: { userId: number; role: Pick<Role, 'id' | 'key'> }) =>
+      api<{ data: CompanyUser }>(`/companies/${companyId}/users/${userId}`, { method: 'PATCH', body: { role: { id: role.id, key: role.key } } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['company-users', companyId] }),
+  })
+}
+
+export function useRemoveUser(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (userId: number) => api(`/companies/${companyId}/users/${userId}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['company-users', companyId] }),
+  })
+}
 
 // ---- Companies
 export const useCompanies = (page = 1) =>

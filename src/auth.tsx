@@ -22,6 +22,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authed,
       signIn: async (email, password) => {
         const res = await apiLogin(email, password)
+        // Whatever was cached belongs to whoever was signed in before (another account on this browser).
+        qc.clear()
         tokenStore.set(res.data.token)
         setAuthed(true)
       },
@@ -34,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clear()
       },
     }),
-    [authed, clear],
+    [authed, clear, qc],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

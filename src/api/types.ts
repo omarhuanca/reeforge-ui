@@ -16,12 +16,57 @@ export const CHANNELS: { value: Channel; label: string; help: string }[] = [
   { value: 'xero', label: 'Xero', help: 'Invoices approved in the company’s Xero organisation are fiscalized automatically.' },
 ]
 
+/** A role of the catalog (GET /roles). Requests send {id, key}; responses add name. */
+export interface Role {
+  id: number
+  key: 'admin' | 'accountant'
+  name: string
+  description?: string
+}
+
+/** What the signed-in user can do in a company (CompanyPolicy::MATRIX in nexo-bk). */
+export type Ability =
+  | 'update'
+  | 'changeChannel'
+  | 'delete'
+  | 'manageCertificates'
+  | 'fiscalize'
+  | 'deleteInvoice'
+  | 'manageXero'
+  | 'connectXero'
+  | 'disconnectXero'
+  | 'viewUsers'
+  | 'manageUsers'
+  | 'changeRoles'
+
 export interface Company {
   id: number
   business_name: string
   channel: Channel
   has_usable_certificate: boolean
   created_at: string
+  /** Your role here; null for the Super Admin, who is not a member. */
+  role: Role | null
+  abilities: Ability[]
+}
+
+/** The signed-in user (GET /auth/me). The Super Admin (Worth It) sees every company and is a member of none. */
+export interface Me {
+  id: number
+  name: string
+  email: string
+  is_platform_admin: boolean
+  companies: Array<{ id: number; business_name: string; channel: Channel; role: Role }>
+}
+
+/** A person of a company: pending until they accept the invitation, and only then with access. */
+export interface CompanyUser {
+  id: number
+  name: string
+  email: string
+  role: Role
+  password_set: boolean
+  status: 'pending' | 'accepted'
 }
 
 /** A tax label TaxCore accepts for a company, as nexo-bk reads it from the V-SDC. */

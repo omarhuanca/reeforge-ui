@@ -1,4 +1,6 @@
 import { useAuth } from '../authContext'
+import { useMe } from '../api/hooks'
+import { describeMe, initials } from '../permissions'
 import { setPref, useThemePref, type ThemePref } from '../theme'
 import { IconLogout } from './icons'
 import { LangSwitch } from './LangSwitch'
@@ -10,16 +12,20 @@ const THEMES: Array<{ value: ThemePref; label: string }> = [
   { value: 'system', label: 'System' },
 ]
 
-/** Avatar button with the account menu: who is signed in, theme (Light / Dark / System) and Sign out. */
+/** Avatar button with the account menu: who is signed in (name and role), theme (Light / Dark / System) and Sign out. */
 export function UserMenu() {
   const { signOut } = useAuth()
   const pref = useThemePref()
+  const me = useMe().data
 
   return (
-    <Menu label="Account menu" buttonClass="rf-avatar-btn" trigger={<span className="rf-avatar" title="Admin">AD</span>}>
+    <Menu label="Account menu" buttonClass="rf-avatar-btn" trigger={<span className="rf-avatar" title={me?.name}>{initials(me?.name)}</span>}>
       {(close) => (
         <>
-          <div className="rf-menu__label">Signed in as <strong>Admin</strong></div>
+          <div className="rf-menu__label">
+            Signed in as <strong>{me?.name ?? '…'}</strong>
+            {me && <><br /><span className="rf-muted">{describeMe(me)}</span></>}
+          </div>
           <div className="rf-menu__sep" role="separator" />
           {/* Under 900px the top bar hides the language switcher, so it lives here. */}
           <div className="menu-only-mobile">

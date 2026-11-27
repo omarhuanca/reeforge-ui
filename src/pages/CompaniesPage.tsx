@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { useCompanies, useDeleteCompany, useSaveCompany } from '../api/hooks'
+import { useCompanies, useDeleteCompany, useMe, useSaveCompany } from '../api/hooks'
+import { can, canCreateCompanies } from '../permissions'
 import { ApiError, errorMessage } from '../api/client'
 import { CHANNELS, type Channel, type Company } from '../api/types'
 import { IconEdit, IconMore, IconTrash, IconUpload } from '../components/icons'
@@ -12,6 +13,7 @@ import { UploadCertificateModal } from './UploadCertificateModal'
 export function CompaniesPage() {
   const [page, setPage] = useState(1)
   const q = useCompanies(page)
+  const mayCreate = canCreateCompanies(useMe().data)
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<Company | null>(null)
   const [uploading, setUploading] = useState<Company | null>(null)
@@ -29,15 +31,17 @@ export function CompaniesPage() {
       <div className="rf-page-head">
         <div>
           <h1 style={{ margin: 0 }}>Companies</h1>
-          <p className="rf-muted" style={{ margin: 0 }}>Every company you fiscalize invoices for.</p>
+          <p className="rf-muted" style={{ margin: 0 }}>{mayCreate ? 'Every company you fiscalize invoices for.' : 'The companies you belong to.'}</p>
         </div>
-        <button className="rf-btn rf-btn--primary" onClick={() => setCreating(true)}>Add company</button>
+        {mayCreate && <button className="rf-btn rf-btn--primary" onClick={() => setCreating(true)}>Add company</button>}
       </div>
 
       {q.isError && <ErrorAlert error={q.error} onRetry={() => q.refetch()} />}
       {q.isLoading && <Skeleton />}
       {q.data && q.data.data.length === 0 && (
-        <Empty title="No companies yet" text="Add the first company, then upload its TaxCore certificate." action={<button className="rf-btn rf-btn--primary" onClick={() => setCreating(true)}>Add company</button>} />
+        mayCreate
+          ? <Empty title="No companies yet" text="Add the first company, then upload its TaxCore certificate." action={<button className="rf-btn rf-btn--primary" onClick={() => setCreating(true)}>Add company</button>} />
+          : <Empty title="No companies yet" text="You will see a company here once you accept an invitation to it." />
       )}
       {q.data && q.data.data.length > 0 && (
         <div className="rf-table-wrap rf-table-wrap--menus">
@@ -59,22 +63,33 @@ export function CompaniesPage() {
                   <td data-label="Certificate">{c.has_usable_certificate ? <Badge cls="rf-badge--success">Valid</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}</td>
                   <td data-label="Created">{formatDate(c.created_at)}</td>
                   <td className="rf-col-num rf-cell-actions">
-                    <Menu label={`Actions for ${c.business_name}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
-                      {(close) => (
-                        <>
-                          <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setUploading(c) }}>
-                            <IconUpload />Upload certificate
-                          </button>
-                          <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setRenaming(c) }}>
-                            <IconEdit />Rename company
-                          </button>
-                          <div className="rf-menu__sep" role="separator" />
-                          <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
-                            <IconTrash />Delete company
-                          </button>
-                        </>
-                      )}
-                    </Menu>
+                    {/* Only the actions this user may take here; no menu at all if none. */}
+                    {(can(c, 'manageCertificates') || can(c, 'update') || can(c, 'delete')) && (
+                      <Menu label={`Actions for ${c.business_name}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
+                        {(close) => (
+                          <>
+                            {can(c, 'manageCertificates') && (
+                              <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setUploading(c) }}>
+                                <IconUpload />Upload certificate
+                              </button>
+                            )}
+                            {can(c, 'update') && (
+                              <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setRenaming(c) }}>
+                                <IconEdit />Rename company
+                              </button>
+                            )}
+                            {can(c, 'delete') && (
+                              <>
+                                <div className="rf-menu__sep" role="separator" />
+                                <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
+                                  <IconTrash />Delete company
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </Menu>
+                    )}
                   </td>
                 </tr>
               ))}
