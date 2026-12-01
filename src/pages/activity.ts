@@ -27,6 +27,7 @@ const ACTIONS: Record<string, string> = {
   'xero.link_created': 'Xero connect link created',
   'xero.connected': 'Xero connected',
   'xero.settings_changed': 'Xero mapping changed',
+  'xero.synced': 'Synced with Xero',
   'xero.disconnected': 'Xero disconnected',
   'platform.token_created': 'Platform token created',
 }

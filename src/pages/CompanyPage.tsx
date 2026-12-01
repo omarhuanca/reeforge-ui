@@ -103,7 +103,7 @@ export function CompanyPage() {
 
       {tab === 'invoices' && <InvoicesTab companyId={id} channel={company.channel} onDeleted={setToast} canFiscalize={can(company, 'fiscalize')} canDelete={can(company, 'deleteInvoice')} />}
       {tab === 'certificates' && <CertificatesTab companyId={id} onUpload={() => setUploading(true)} onDeleted={setToast} canManage={can(company, 'manageCertificates')} />}
-      {tab === 'xero' && <XeroTab companyId={id} canConnect={can(company, 'connectXero')} canConfigure={can(company, 'manageXero')} canDisconnect={can(company, 'disconnectXero')} />}
+      {tab === 'xero' && <XeroTab companyId={id} canConnect={can(company, 'connectXero')} canConfigure={can(company, 'manageXero')} canDisconnect={can(company, 'disconnectXero')} canSync={can(company, 'reconcileXero')} />}
       {tab === 'users' && <UsersTab company={company} onDone={setToast} />}
       {tab === 'activity' && <ActivityTable companyId={id} />}
 

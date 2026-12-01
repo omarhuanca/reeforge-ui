@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { useXero, useXeroDisconnect, useXeroPending, useXeroSettings } from '../api/hooks'
+import { useXero, useXeroDisconnect, useXeroPending, useXeroSettings, useXeroSync } from '../api/hooks'
 import { ApiError } from '../api/client'
 import { XERO_PAYMENT_TYPES, type XeroConnection } from '../api/types'
 import { Badge, ErrorAlert, Field, Modal, Skeleton } from '../components/ui'
 import { formatDate, parseTaxLabels, stringifyTaxLabels } from '../format'
 import { ConnectXeroModal } from './ConnectXeroModal'
 
-type XeroPermissions = { canConnect: boolean; canConfigure: boolean; canDisconnect: boolean }
+type XeroPermissions = { canConnect: boolean; canConfigure: boolean; canDisconnect: boolean; canSync: boolean }
 
 export function XeroTab({ companyId, ...perms }: { companyId: number } & XeroPermissions) {
   const q = useXero(companyId)
@@ -39,10 +39,12 @@ function NotConnected({ onConnect, canConnect }: { onConnect: () => void; canCon
   )
 }
 
-function Connected({ companyId, conn, onConnect, canConnect, canConfigure, canDisconnect }: { companyId: number; conn: XeroConnection; onConnect: () => void } & XeroPermissions) {
+function Connected({ companyId, conn, onConnect, canConnect, canConfigure, canDisconnect, canSync }: { companyId: number; conn: XeroConnection; onConnect: () => void } & XeroPermissions) {
   const pending = useXeroPending(companyId, true)
   const disconnect = useXeroDisconnect(companyId)
+  const sync = useXeroSync(companyId)
   const [confirm, setConfirm] = useState(false)
+  const queued = sync.data?.data.queued
 
   return (
     <div className="stack">
@@ -52,10 +54,23 @@ function Connected({ companyId, conn, onConnect, canConnect, canConfigure, canDi
           {conn.configured ? <Badge cls="rf-badge--success">Connected</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}
         </div>
         <p className="rf-muted rf-sm" style={{ margin: 0 }}>Connected {formatDate(conn.connected_at)} · last reconciled {formatDate(conn.reconciled_at)}</p>
-        {(canConnect || canDisconnect) && (
+        {(canSync || canConnect || canDisconnect) && (
           <div className="row">
+            {canSync && (
+              <button className="rf-btn rf-btn--secondary rf-btn--sm" disabled={sync.isPending} aria-busy={sync.isPending} onClick={() => sync.mutate()}>
+                {sync.isPending ? 'Syncing…' : 'Sync now'}
+              </button>
+            )}
             {canConnect && <button className="rf-btn rf-btn--secondary rf-btn--sm" onClick={onConnect}>Reconnect Xero</button>}
             {canDisconnect && <button className="rf-btn rf-btn--danger-ghost rf-btn--sm" onClick={() => setConfirm(true)}>Disconnect Xero</button>}
+          </div>
+        )}
+        {sync.isError && <ErrorAlert error={sync.error} />}
+        {queued !== undefined && (
+          <div className="rf-alert rf-alert--success" role="status">
+            {queued === 0
+              ? 'Nothing new in Xero: every approved document is already fiscalized or listed below.'
+              : `${queued} Xero document${queued === 1 ? '' : 's'} queued. They are fiscalized in the next few minutes and show up in Invoices.`}
           </div>
         )}
       </div>
