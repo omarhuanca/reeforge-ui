@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { actionLabel, actorLabel, detailText } from './activity'
+
+describe('activity', () => {
+  it('names known actions and keeps unknown ones readable', () => {
+    expect(actionLabel('invoice.fiscalized')).toBe('Invoice fiscalized')
+    expect(actionLabel('user.role_changed')).toBe('Role changed')
+    expect(actionLabel('invoice.voided_by_admin')).toBe('Invoice voided by admin')
+    expect(actionLabel('constructor')).toBe('Constructor')
+    expect(actionLabel('')).toBe('Unknown action')
+  })
+
+  it('says who acted, hiding Worth It operators as support', () => {
+    expect(actorLabel({ type: 'support', id: null, name: 'Worth It support' })).toBe('Worth It support')
+    expect(actorLabel({ type: 'user', id: 3, name: 'jane@acme.test' })).toBe('jane@acme.test')
+    expect(actorLabel({ type: 'system', id: null, name: null })).toBe('Reeforge (automatic)')
+    expect(actorLabel({ type: 'anonymous', id: null, name: null })).toBe('Not signed in')
+  })
+
+  it('shows from → to, or the plain details', () => {
+    expect(detailText({ details: { from: 'Acme Ltd', to: 'Acme Limited' } })).toBe('Acme Ltd → Acme Limited')
+    expect(detailText({ details: { external_id: 'ORD-1', invoice_number: 'A-B-1', total: 100 } })).toBe('external id: ORD-1 · invoice number: A-B-1 · total: 100')
+    expect(detailText({ details: { tax_labels: { OUTPUT: 'A' }, payment_type: 'Other' } })).toBe('payment type: Other')
+    expect(detailText({ details: {} })).toBe('')
+  })
+})

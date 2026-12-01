@@ -5,6 +5,7 @@ import { Layout } from './components/Layout'
 import { LoginPage } from './pages/LoginPage'
 import { CompaniesPage } from './pages/CompaniesPage'
 import { CompanyPage } from './pages/CompanyPage'
+import { ActivityPage } from './pages/ActivityPage'
 import { XeroResultPage } from './pages/XeroResultPage'
 import { SetPasswordPage } from './pages/SetPasswordPage'
 import { JoinInvitationPage } from './pages/JoinInvitationPage'
@@ -36,6 +37,7 @@ export function App() {
       <Route element={<Protected />}>
         <Route path="/" element={<CompaniesPage />} />
         <Route path="/companies/:id/*" element={<CompanyPage />} />
+        <Route path="/activity" element={<ActivityPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

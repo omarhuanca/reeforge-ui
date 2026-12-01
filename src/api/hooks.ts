@@ -3,6 +3,8 @@ import { api, ApiError } from './client'
 import type {
   Certificate,
   Channel,
+  AuditEntry,
+  AuditFilters,
   Company,
   CompanyUser,
   Me,
@@ -33,6 +35,18 @@ export const forgotPassword = (email: string) =>
 /** An existing account joins a company it was invited to (token from the email). */
 export const joinCompany = (companyId: number, token: string) =>
   api<{ data: { id: number; business_name: string; role: Role } }>(`/invitations/${companyId}/accept`, { method: 'POST', body: { token } })
+
+// ---- Audit (G-06)
+const auditQuery = (page: number, f: AuditFilters) =>
+  new URLSearchParams(Object.entries({ page, ...f }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()
+
+/** The activity of a company (Super Admin and company Admin). */
+export const useCompanyAudit = (companyId: number, page: number, filters: AuditFilters, enabled = true) =>
+  useQuery({ queryKey: ['audit', companyId, page, filters], queryFn: () => api<Paginated<AuditEntry>>(`/companies/${companyId}/audit?${auditQuery(page, filters)}`), enabled })
+
+/** Everything, including logins (Super Admin only). */
+export const useAudit = (page: number, filters: AuditFilters, enabled = true) =>
+  useQuery({ queryKey: ['audit', 'all', page, filters], queryFn: () => api<Paginated<AuditEntry>>(`/audit?${auditQuery(page, filters)}`), enabled })
 
 // ---- Roles and users of a company
 export const useRoles = () =>

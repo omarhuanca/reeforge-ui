@@ -38,6 +38,7 @@ export type Ability =
   | 'viewUsers'
   | 'manageUsers'
   | 'changeRoles'
+  | 'viewAudit'
 
 export interface Company {
   id: number
@@ -147,3 +148,23 @@ export interface Paginated<T> {
 /** TaxCore payment types: the invoice form and the Xero setting for unpaid invoices share them. */
 export const PAYMENT_TYPES = ['Other', 'Cash', 'Card', 'Check', 'WireTransfer', 'Voucher', 'MobileMoney'] as const
 export const XERO_PAYMENT_TYPES = PAYMENT_TYPES
+
+/** One audit record (GET /companies/{company}/audit, GET /audit). */
+export interface AuditEntry {
+  id: number
+  occurred_at: string
+  /** support = a Worth It operator, as a company Admin sees it (no email or IP). */
+  actor: { type: 'user' | 'system' | 'console' | 'anonymous' | 'support'; id: number | null; name: string | null }
+  company: { id: number; name: string } | null
+  action: string
+  subject: { type: string; id: string } | null
+  details: Record<string, unknown>
+  ip: string | null
+}
+
+export interface AuditFilters {
+  action?: string
+  from?: string
+  to?: string
+  company_id?: number
+}

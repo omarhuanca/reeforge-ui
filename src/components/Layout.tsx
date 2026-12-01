@@ -4,6 +4,7 @@ import { Brand } from './BrandMark'
 import { IconMenu } from './icons'
 import { LangSwitch } from './LangSwitch'
 import { UserMenu } from './UserMenu'
+import { useMe } from '../api/hooks'
 
 const ENV = (import.meta.env.VITE_TAXCORE_ENV as string | undefined) ?? 'Sandbox'
 
@@ -12,6 +13,7 @@ export function Layout({ children }: { children: ReactNode }) {
   // Companies stays the current section on every company subpage.
   const path = useLocation().pathname
   const companiesActive = path === '/' || path.startsWith('/companies')
+  const isPlatformAdmin = !!useMe().data?.is_platform_admin
 
   // Under 900px the sidebar is a drawer: Esc, a tap outside, or choosing an item closes it.
   const [drawer, setDrawer] = useState(false)
@@ -34,6 +36,11 @@ export function Layout({ children }: { children: ReactNode }) {
             <Link to="/" className="rf-nav-item" aria-current={companiesActive ? 'page' : undefined} onClick={() => setDrawer(false)}>
               Companies
             </Link>
+            {isPlatformAdmin && (
+              <Link to="/activity" className="rf-nav-item" aria-current={path === '/activity' ? 'page' : undefined} onClick={() => setDrawer(false)}>
+                Activity
+              </Link>
+            )}
           </nav>
         </aside>
         <div className="rf-drawer-backdrop" onClick={() => setDrawer(false)} />

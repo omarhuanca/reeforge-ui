@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useCompany, useXeroPending } from '../api/hooks'
+import { ActivityTable } from './ActivityTable'
 import { Badge, ErrorAlert, Skeleton } from '../components/ui'
 import { formatDate, pendingHeadline } from '../format'
 import { CompanyForm } from './CompaniesPage'
@@ -15,7 +16,7 @@ import { UsersTab } from './UsersTab'
 import { can } from '../permissions'
 
 type Tab = CompanyTab
-const LABEL: Record<Tab, string> = { invoices: 'Invoices', certificates: 'Certificates', xero: 'Xero', users: 'Users' }
+const LABEL: Record<Tab, string> = { invoices: 'Invoices', certificates: 'Certificates', xero: 'Xero', users: 'Users', activity: 'Activity' }
 
 export function CompanyPage() {
   const id = Number(useParams().id)
@@ -44,8 +45,9 @@ export function CompanyPage() {
   const company = q.data
   const needsCertificate = !company.has_usable_certificate
   const withUsers = can(company, 'viewUsers')
-  const tabs = tabsFor(company.channel, withUsers)
-  const tab = visibleTab(picked, company.channel, withUsers)
+  const withActivity = can(company, 'viewAudit')
+  const tabs = tabsFor(company.channel, withUsers, withActivity)
+  const tab = visibleTab(picked, company.channel, withUsers, withActivity)
   const channelLabel = CHANNELS.find((c) => c.value === company.channel)?.label
 
   return (
@@ -103,6 +105,7 @@ export function CompanyPage() {
       {tab === 'certificates' && <CertificatesTab companyId={id} onUpload={() => setUploading(true)} onDeleted={setToast} canManage={can(company, 'manageCertificates')} />}
       {tab === 'xero' && <XeroTab companyId={id} canConnect={can(company, 'connectXero')} canConfigure={can(company, 'manageXero')} canDisconnect={can(company, 'disconnectXero')} />}
       {tab === 'users' && <UsersTab company={company} onDone={setToast} />}
+      {tab === 'activity' && <ActivityTable companyId={id} />}
 
       {switching && <ChannelModal company={company} onClose={() => setSwitching(false)} onChanged={setToast} />}
       {renaming && <CompanyForm company={company} onClose={() => setRenaming(false)} />}
