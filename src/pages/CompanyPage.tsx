@@ -1,56 +1,109 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useCompany } from '../api/hooks'
-import { ErrorAlert, Skeleton } from '../components/ui'
+import { useCompany, useXeroPending } from '../api/hooks'
+import { Badge, ErrorAlert, Skeleton } from '../components/ui'
+import { formatDate, pendingHeadline } from '../format'
 import { CompanyForm } from './CompaniesPage'
 import { InvoicesTab } from './InvoicesTab'
 import { CertificatesTab } from './CertificatesTab'
+import { ChannelModal } from './ChannelModal'
+import { tabsFor, visibleTab, type CompanyTab } from './channels'
+import { UploadCertificateModal } from './UploadCertificateModal'
+import { CHANNELS } from '../api/types'
 import { XeroTab } from './XeroTab'
 
-const TABS = ['invoices', 'certificates', 'xero'] as const
-type Tab = (typeof TABS)[number]
+type Tab = CompanyTab
 const LABEL: Record<Tab, string> = { invoices: 'Invoices', certificates: 'Certificates', xero: 'Xero' }
 
 export function CompanyPage() {
   const id = Number(useParams().id)
   const q = useCompany(id)
-  const requested = useSearchParams()[0].get('tab')
-  const [tab, setTab] = useState<Tab>(TABS.find((t) => t === requested) ?? 'invoices')
+  // Xero endpoints answer 409 for a taxcore company, so they are only asked for once the channel is known to be xero.
+  const isXero = q.data?.channel === 'xero'
+  const pendingCount = useXeroPending(id, isXero).data?.length ?? 0
+  const params = useSearchParams()[0]
+  const requested = params.get('tab')
+  const [picked, setTab] = useState<Tab | null>(params.get('upload') && !requested ? 'certificates' : (requested as Tab | null))
   const [renaming, setRenaming] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [uploading, setUploading] = useState(params.get('upload') === '1')
+  const [toast, setToast] = useState('')
+
+  // A finished action is confirmed with a toast that disappears after 5 seconds.
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 5000)
+    return () => clearTimeout(t)
+  }, [toast])
 
   if (q.isLoading) return <Skeleton />
   if (q.isError || !q.data) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+
+  const company = q.data
+  const needsCertificate = !company.has_usable_certificate
+  const tabs = tabsFor(company.channel)
+  const tab = visibleTab(picked, company.channel)
+  const channelLabel = CHANNELS.find((c) => c.value === company.channel)?.label
 
   return (
     <div className="stack">
       <div className="rf-page-head">
         <div>
           <Link className="rf-link rf-sm" to="/">← Companies</Link>
-          <h1 style={{ margin: 0 }}>{q.data.business_name}</h1>
+          <h1 style={{ margin: 0 }}>{company.business_name}</h1>
+          <p className="row rf-muted rf-sm" style={{ margin: 0 }}>
+            {needsCertificate ? <Badge cls="rf-badge--warning">Certificate: needs setup</Badge> : <Badge cls="rf-badge--success">Certificate: valid</Badge>}
+            <Badge cls="rf-badge--neutral">Channel: {channelLabel}</Badge>
+            <span>Created {formatDate(company.created_at)}</span>
+          </p>
         </div>
-        <button className="rf-btn rf-btn--secondary" onClick={() => setRenaming(true)}>Rename company</button>
+        {/* One primary action, and it follows the situation. */}
+        <div className="row">
+          <button className="rf-btn rf-btn--secondary" onClick={() => setSwitching(true)}>Change channel</button>
+          <button className="rf-btn rf-btn--secondary" onClick={() => setRenaming(true)}>Rename company</button>
+          {needsCertificate && <button className="rf-btn rf-btn--primary" onClick={() => setUploading(true)}>Upload certificate</button>}
+        </div>
       </div>
 
-      {!q.data.has_usable_certificate && (
+      {needsCertificate && (
         <div className="rf-alert rf-alert--warning">
           <div><strong>No usable certificate.</strong> Upload a valid TaxCore certificate before invoices can be fiscalized.</div>
-          <button className="rf-btn rf-btn--secondary rf-btn--sm" onClick={() => setTab('certificates')}>Upload certificate</button>
+        </div>
+      )}
+
+      {isXero && pendingCount > 0 && tab !== 'xero' && (
+        <div className="rf-alert rf-alert--warning" role="status">
+          <div>
+            <strong>{pendingHeadline(pendingCount)}</strong> They are not fiscalized until the cause is fixed.{' '}
+            <button type="button" className="rf-link" onClick={() => setTab('xero')}>Review pending documents</button>
+          </div>
         </div>
       )}
 
       <div className="rf-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className="rf-tab" onClick={() => setTab(t)}>
+        {tabs.map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            aria-label={t === 'xero' && pendingCount > 0 ? `Xero, ${pendingCount} pending` : undefined}
+            className="rf-tab"
+            onClick={() => setTab(t)}
+          >
             {LABEL[t]}
+            {t === 'xero' && pendingCount > 0 && <span className="rf-tab__count" aria-hidden="true">{pendingCount}</span>}
           </button>
         ))}
       </div>
 
-      {tab === 'invoices' && <InvoicesTab companyId={id} />}
-      {tab === 'certificates' && <CertificatesTab companyId={id} />}
+      {tab === 'invoices' && <InvoicesTab companyId={id} channel={company.channel} onDeleted={setToast} />}
+      {tab === 'certificates' && <CertificatesTab companyId={id} onUpload={() => setUploading(true)} onDeleted={setToast} />}
       {tab === 'xero' && <XeroTab companyId={id} />}
 
-      {renaming && <CompanyForm company={q.data} onClose={() => setRenaming(false)} />}
+      {switching && <ChannelModal company={company} onClose={() => setSwitching(false)} onChanged={setToast} />}
+      {renaming && <CompanyForm company={company} onClose={() => setRenaming(false)} />}
+      {uploading && <UploadCertificateModal companyId={id} onClose={() => setUploading(false)} onUploaded={() => { setToast('Certificate uploaded'); setTab('certificates') }} />}
+      {toast && <div className="rf-toast toast-fixed" role="status">{toast}</div>}
     </div>
   )
 }

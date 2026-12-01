@@ -1,8 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './client'
 import type {
   Certificate,
+  Channel,
   Company,
+  TaxRate,
+  DeleteCertificateResult,
   Invoice,
   NewToken,
   Paginated,
@@ -26,13 +29,27 @@ export const useCompany = (id: number) =>
 export function useSaveCompany(id?: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (business_name: string) =>
+    // The channel is chosen once, when the company is created; renaming sends only the name.
+    mutationFn: ({ business_name, channel }: { business_name: string; channel?: Channel }) =>
       id
         ? api<{ data: Company }>(`/companies/${id}`, { method: 'PATCH', body: { business_name } })
-        : api<{ data: Company }>('/companies', { method: 'POST', body: { business_name } }),
+        : api<{ data: Company }>('/companies', { method: 'POST', body: { business_name, channel } }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['companies'] })
       qc.invalidateQueries({ queryKey: ['company'] })
+    },
+  })
+}
+
+export function useChangeChannel(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (channel: Channel) => api<{ data: Company }>(`/companies/${id}`, { method: 'PATCH', body: { channel } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['company', id] })
+      qc.invalidateQueries({ queryKey: ['xero', id] })
+      qc.invalidateQueries({ queryKey: ['xero-pending', id] })
     },
   })
 }
@@ -52,6 +69,15 @@ export const useCertificates = (companyId: number) =>
     queryFn: () => api<{ data: Certificate[] }>(`/companies/${companyId}/certificates`).then((r) => r.data),
   })
 
+/** The tax labels TaxCore accepts for the company; nexo-bk keeps them for 10 minutes, so this is cheap to ask on every open. */
+export const useTaxRates = (companyId: number) =>
+  useQuery({
+    queryKey: ['tax-rates', companyId],
+    retry: false,
+    staleTime: 10 * 60_000,
+    queryFn: () => api<{ data: TaxRate[] }>(`/companies/${companyId}/tax-rates`).then((r) => r.data),
+  })
+
 export function useUploadCertificate(companyId: number) {
   const qc = useQueryClient()
   return useMutation({
@@ -60,6 +86,21 @@ export function useUploadCertificate(companyId: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['certificates', companyId] })
       qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['company', companyId] })
+    },
+  })
+}
+
+/** nexo-bk only deletes a certificate that never signed an invoice (409 otherwise). */
+export function useDeleteCertificate(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (certificateId: number) =>
+      api<DeleteCertificateResult>(`/companies/${companyId}/certificates/${certificateId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['certificates', companyId] })
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['company', companyId] })
     },
   })
 }
@@ -74,6 +115,35 @@ export const useInvoices = (companyId: number, page: number, status: string) =>
       ),
   })
 
+/** Totals per status for the filter counters: one single-row request each, read from meta.total. */
+export const INVOICE_COUNT_STATUSES = ['', 'fiscalized', 'pending', 'failed'] as const
+
+export const useInvoiceCounts = (companyId: number) =>
+  useQueries({
+    queries: INVOICE_COUNT_STATUSES.map((status) => ({
+      queryKey: ['invoices', companyId, 'count', status],
+      queryFn: () =>
+        api<Paginated<Invoice>>(`/companies/${companyId}/invoices?per_page=1${status ? `&status=${status}` : ''}`).then(
+          (r) => r.meta.total,
+        ),
+    })),
+    combine: (results) =>
+      Object.fromEntries(INVOICE_COUNT_STATUSES.map((s, i) => [s, results[i].data])) as Record<
+        (typeof INVOICE_COUNT_STATUSES)[number],
+        number | undefined
+      >,
+  })
+
+/** nexo-bk only deletes an invoice TaxCore rejected for good: it was never signed (409 otherwise). */
+export function useDeleteInvoice(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (invoiceId: number) => api(`/companies/${companyId}/invoices/${invoiceId}`, { method: 'DELETE' }),
+    // The list and the status counters share the ['invoices', companyId] prefix.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['invoices', companyId] }),
+  })
+}
+
 export const useInvoice = (companyId: number, id: number | null) =>
   useQuery({
     queryKey: ['invoice', companyId, id],
@@ -86,7 +156,8 @@ export function useCreateInvoice(companyId: number) {
   return useMutation({
     mutationFn: (body: unknown) =>
       api<{ data: Invoice }>(`/companies/${companyId}/invoices`, { method: 'POST', body }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['invoices', companyId] }),
+    // Also after a failure: a rejected invoice is saved as Failed and must show up in the list.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['invoices', companyId] }),
   })
 }
 
@@ -109,7 +180,15 @@ export const useXeroPending = (companyId: number, enabled: boolean) =>
   useQuery({
     queryKey: ['xero-pending', companyId],
     enabled,
-    queryFn: () => api<{ data: XeroPending[] }>(`/companies/${companyId}/xero/pending`).then((r) => r.data),
+    retry: false,
+    queryFn: async () => {
+      try {
+        return (await api<{ data: XeroPending[] }>(`/companies/${companyId}/xero/pending`)).data
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return [] // no Xero connection: nothing can be waiting
+        throw e
+      }
+    },
   })
 
 export const useXeroLink = (companyId: number) =>

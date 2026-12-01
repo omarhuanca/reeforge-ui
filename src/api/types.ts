@@ -8,11 +8,27 @@ export interface NewToken {
   expires_at: string | null
 }
 
+/** How a company fiscalizes. Exclusive in nexo-bk, so a sale cannot be signed twice. */
+export type Channel = 'taxcore' | 'xero'
+
+export const CHANNELS: { value: Channel; label: string; help: string }[] = [
+  { value: 'taxcore', label: 'TaxCore API', help: 'Invoices are sent to Reeforge (POST /invoices) and fiscalized right away.' },
+  { value: 'xero', label: 'Xero', help: 'Invoices approved in the company’s Xero organisation are fiscalized automatically.' },
+]
+
 export interface Company {
   id: number
   business_name: string
+  channel: Channel
   has_usable_certificate: boolean
   created_at: string
+}
+
+/** A tax label TaxCore accepts for a company, as nexo-bk reads it from the V-SDC. */
+export interface TaxRate {
+  label: string
+  category: string
+  rate: number
 }
 
 export interface Certificate {
@@ -26,6 +42,12 @@ export interface Certificate {
   valid_to: string
   revoked_at: string | null
   usable: boolean
+}
+
+export interface DeleteCertificateResult {
+  message: string
+  usable_certificates: number
+  warning: string | null
 }
 
 export type InvoiceStatus = 'pending' | 'fiscalized' | 'failed'
@@ -77,4 +99,6 @@ export interface Paginated<T> {
   meta: { current_page: number; last_page: number; total: number; per_page: number }
 }
 
-export const XERO_PAYMENT_TYPES = ['Other', 'Cash', 'Card', 'Check', 'WireTransfer', 'Voucher', 'MobileMoney'] as const
+/** TaxCore payment types: the invoice form and the Xero setting for unpaid invoices share them. */
+export const PAYMENT_TYPES = ['Other', 'Cash', 'Card', 'Check', 'WireTransfer', 'Voucher', 'MobileMoney'] as const
+export const XERO_PAYMENT_TYPES = PAYMENT_TYPES

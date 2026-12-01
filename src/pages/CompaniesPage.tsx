@@ -1,16 +1,28 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useCompanies, useDeleteCompany, useSaveCompany } from '../api/hooks'
 import { ApiError, errorMessage } from '../api/client'
-import type { Company } from '../api/types'
+import { CHANNELS, type Channel, type Company } from '../api/types'
+import { IconEdit, IconMore, IconTrash, IconUpload } from '../components/icons'
+import { Menu } from '../components/Menu'
 import { Badge, Empty, ErrorAlert, Field, Modal, Pager, Skeleton } from '../components/ui'
 import { formatDate } from '../format'
+import { UploadCertificateModal } from './UploadCertificateModal'
 
 export function CompaniesPage() {
   const [page, setPage] = useState(1)
   const q = useCompanies(page)
   const [creating, setCreating] = useState(false)
+  const [renaming, setRenaming] = useState<Company | null>(null)
+  const [uploading, setUploading] = useState<Company | null>(null)
   const [deleting, setDeleting] = useState<Company | null>(null)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 5000)
+    return () => clearTimeout(t)
+  }, [toast])
 
   return (
     <div className="stack">
@@ -28,20 +40,42 @@ export function CompaniesPage() {
         <Empty title="No companies yet" text="Add the first company, then upload its TaxCore certificate." action={<button className="rf-btn rf-btn--primary" onClick={() => setCreating(true)}>Add company</button>} />
       )}
       {q.data && q.data.data.length > 0 && (
-        <div className="rf-table-wrap">
-          <table className="rf-table">
+        <div className="rf-table-wrap rf-table-wrap--menus">
+          <table className="rf-table rf-table--stack">
             <thead>
-              <tr><th>Business name</th><th>Certificate</th><th>Created</th><th /></tr>
+              <tr>
+                <th>Business name</th>
+                <th>Channel</th>
+                <th>Certificate</th>
+                <th>Created</th>
+                <th style={{ width: 48 }}><span className="rf-sr-only">Actions</span></th>
+              </tr>
             </thead>
             <tbody>
               {q.data.data.map((c) => (
                 <tr key={c.id}>
-                  <td><Link className="rf-link" to={`/companies/${c.id}`}>{c.business_name}</Link></td>
-                  <td>{c.has_usable_certificate ? <Badge cls="rf-badge--success">Valid</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}</td>
-                  <td>{formatDate(c.created_at)}</td>
-                  <td className="rf-col-num">
-                    {!c.has_usable_certificate && <Link className="rf-btn rf-btn--secondary rf-btn--sm" to={`/companies/${c.id}?tab=certificates`}>Upload certificate</Link>}{' '}
-                    <button className="rf-btn rf-btn--danger-ghost rf-btn--sm" onClick={() => setDeleting(c)}>Delete company</button></td>
+                  <td className="rf-cell-title"><Link className="rf-link" to={`/companies/${c.id}`}>{c.business_name}</Link></td>
+                  <td data-label="Channel">{CHANNELS.find((x) => x.value === c.channel)?.label ?? '–'}</td>
+                  <td data-label="Certificate">{c.has_usable_certificate ? <Badge cls="rf-badge--success">Valid</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}</td>
+                  <td data-label="Created">{formatDate(c.created_at)}</td>
+                  <td className="rf-col-num rf-cell-actions">
+                    <Menu label={`Actions for ${c.business_name}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
+                      {(close) => (
+                        <>
+                          <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setUploading(c) }}>
+                            <IconUpload />Upload certificate
+                          </button>
+                          <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setRenaming(c) }}>
+                            <IconEdit />Rename company
+                          </button>
+                          <div className="rf-menu__sep" role="separator" />
+                          <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
+                            <IconTrash />Delete company
+                          </button>
+                        </>
+                      )}
+                    </Menu>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -51,7 +85,10 @@ export function CompaniesPage() {
       )}
 
       {creating && <CompanyForm onClose={() => setCreating(false)} />}
+      {renaming && <CompanyForm company={renaming} onClose={() => setRenaming(null)} />}
+      {uploading && <UploadCertificateModal companyId={uploading.id} onClose={() => setUploading(null)} onUploaded={() => setToast('Certificate uploaded')} />}
       {deleting && <DeleteCompany company={deleting} onClose={() => setDeleting(null)} />}
+      {toast && <div className="rf-toast toast-fixed" role="status">{toast}</div>}
     </div>
   )
 }
@@ -59,9 +96,13 @@ export function CompaniesPage() {
 export function CompanyForm({ company, onClose }: { company?: Company; onClose: () => void }) {
   const save = useSaveCompany(company?.id)
   const [name, setName] = useState(company?.business_name ?? '')
+  // No default: the channel is exclusive and hard to change later, so it is an explicit choice.
+  const [channel, setChannel] = useState<Channel | undefined>(undefined)
+  const missingChannel = !company && !channel
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    save.mutate(name, { onSuccess: onClose })
+    if (missingChannel) return
+    save.mutate({ business_name: name, channel }, { onSuccess: onClose })
   }
   const err = save.error ? (save.error instanceof ApiError ? errorMessage(save.error) : 'Could not save') : undefined
   return (
@@ -71,7 +112,7 @@ export function CompanyForm({ company, onClose }: { company?: Company; onClose: 
       foot={
         <>
           <button className="rf-btn rf-btn--secondary" onClick={onClose}>Cancel</button>
-          <button className="rf-btn rf-btn--primary" form="company-form" disabled={save.isPending || !name.trim()} aria-busy={save.isPending}>
+          <button className="rf-btn rf-btn--primary" form="company-form" disabled={save.isPending || !name.trim() || missingChannel} aria-busy={save.isPending}>
             {company ? 'Save name' : 'Add company'}
           </button>
         </>
@@ -81,6 +122,23 @@ export function CompanyForm({ company, onClose }: { company?: Company; onClose: 
         <Field label="Business name" error={err}>
           <input className="rf-input" autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} />
         </Field>
+        {!company && (
+          <fieldset className="rf-field" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <legend className="rf-label" style={{ padding: 0 }}>Fiscalization channel</legend>
+            <div className="stack" style={{ gap: 10 }}>
+              {CHANNELS.map((c) => (
+                <label key={c.value} className="rf-check">
+                  <input type="radio" name="channel" value={c.value} checked={channel === c.value} onChange={() => setChannel(c.value)} required />
+                  <span>
+                    {c.label}
+                    <span className="rf-help" style={{ display: 'block' }}>{c.help}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <span className="rf-help">One channel per company, so a sale is never signed twice.</span>
+          </fieldset>
+        )}
       </form>
     </Modal>
   )

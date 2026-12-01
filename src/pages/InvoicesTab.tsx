@@ -1,9 +1,15 @@
 import { useState } from 'react'
-import { useCreateInvoice, useInvoice, useInvoices } from '../api/hooks'
-import type { InvoiceStatus } from '../api/types'
-import { Badge, Empty, ErrorAlert, Field, Modal, Pager, Skeleton } from '../components/ui'
+import { useInvoice, useInvoiceCounts, useInvoices } from '../api/hooks'
+import type { Channel, Invoice, InvoiceStatus } from '../api/types'
+import { IconMore, IconTrash } from '../components/icons'
+import { Menu } from '../components/Menu'
+import { Badge, Empty, ErrorAlert, Modal, Pager, Skeleton } from '../components/ui'
 import { STATUS_BADGE } from '../components/status'
 import { formatDate, formatVT } from '../format'
+import { DeleteInvoiceModal } from './DeleteInvoiceModal'
+import { InvoiceFormModal } from './InvoiceFormModal'
+import { canFiscalizeByHand } from './channels'
+import { canDeleteInvoice } from './invoices'
 
 const FILTERS: Array<{ value: '' | InvoiceStatus; label: string }> = [
   { value: '', label: 'All' },
@@ -12,58 +18,73 @@ const FILTERS: Array<{ value: '' | InvoiceStatus; label: string }> = [
   { value: 'failed', label: 'Failed' },
 ]
 
-const SAMPLE = {
-  external_id: 'INV-0001',
-  invoice: {
-    invoiceType: 'Normal',
-    transactionType: 'Sale',
-    payment: [{ amount: 115, paymentType: 'Cash' }],
-    items: [{ name: 'Coffee', quantity: 1, unitPrice: 115, labels: ['A'], totalAmount: 115 }],
-  },
-}
-
-export function InvoicesTab({ companyId }: { companyId: number }) {
+export function InvoicesTab({ companyId, channel, onDeleted }: { companyId: number; channel: Channel; onDeleted: (message: string) => void }) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState<'' | InvoiceStatus>('')
   const [open, setOpen] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
+  const [deleting, setDeleting] = useState<Invoice | null>(null)
   const q = useInvoices(companyId, page, status)
+  const counts = useInvoiceCounts(companyId)
 
   return (
     <div className="stack">
-      <div className="row">
-        <div className="rf-tabs grow">
+      <div className="rf-toolbar">
+        <div className="rf-segmented" role="group" aria-label="Filter by status">
           {FILTERS.map((f) => (
-            <button key={f.value} className="rf-tab" aria-selected={status === f.value} onClick={() => { setStatus(f.value); setPage(1) }}>
+            <button key={f.value} aria-pressed={status === f.value} onClick={() => { setStatus(f.value); setPage(1) }}>
               {f.label}
+              <span className={`rf-segmented__count${f.value === 'failed' ? ' rf-segmented__count--danger' : ''}`}>
+                {counts[f.value] ?? '–'}
+              </span>
             </button>
           ))}
         </div>
-        <button className="rf-btn rf-btn--secondary" onClick={() => setCreating(true)}>Fiscalize invoice</button>
+        <span className="rf-toolbar__spacer" />
+        {canFiscalizeByHand(channel) ? (
+          <button className="rf-btn rf-btn--secondary" onClick={() => setCreating(true)}>Fiscalize invoice</button>
+        ) : (
+          <span className="rf-muted rf-sm">Invoices come from Xero: approve them there.</span>
+        )}
       </div>
 
       {q.isError && <ErrorAlert error={q.error} onRetry={() => q.refetch()} />}
       {q.isLoading && <Skeleton />}
       {q.data && q.data.data.length === 0 && (
-        <Empty title="No invoices" text={status ? 'No invoice has this status.' : 'Invoices appear here when Xero sends them or you fiscalize one by hand.'} />
+        <Empty title="No invoices" text={status ? 'No invoice has this status.' : channel === 'xero' ? 'Invoices appear here when you approve them in Xero.' : 'Invoices appear here when you fiscalize them.'} />
       )}
       {q.data && q.data.data.length > 0 && (
-        <div className="rf-table-wrap">
-          <table className="rf-table">
+        <div className="rf-table-wrap rf-table-wrap--menus">
+          <table className="rf-table rf-table--stack">
             <thead>
-              <tr><th>External ID</th><th>TaxCore number</th><th>Status</th><th className="rf-col-num">Total</th><th>Created</th></tr>
+              <tr>
+                <th>External ID</th><th>TaxCore number</th><th>Status</th><th className="rf-col-num">Total</th><th>Created</th>
+                <th style={{ width: 48 }}><span className="rf-sr-only">Actions</span></th>
+              </tr>
             </thead>
             <tbody>
               {q.data.data.map((i) => (
                 <tr key={i.id} onClick={() => setOpen(i.id)} style={{ cursor: 'pointer' }}>
-                  <td className="rf-col-id trunc" title={i.external_id}>{i.external_id}</td>
-                  <td className="rf-col-id">{i.invoice_number ?? '—'}</td>
-                  <td>
+                  <td className="rf-col-id trunc rf-cell-title" title={i.external_id}>{i.external_id}</td>
+                  <td className="rf-col-id" data-label="TaxCore number">{i.invoice_number ?? '—'}</td>
+                  <td data-label="Status">
                     <Badge cls={STATUS_BADGE[i.status].cls}>{STATUS_BADGE[i.status].label}</Badge>
                     {i.warning && <span title={i.warning}> ⚠</span>}
                   </td>
-                  <td className="rf-col-num">{formatVT(i.total_amount)}</td>
-                  <td>{formatDate(i.created_at)}</td>
+                  <td className="rf-col-num" data-label="Total">{formatVT(i.total_amount)}</td>
+                  <td data-label="Created">{formatDate(i.created_at)}</td>
+                  {/* Only an invoice TaxCore rejected for good can be deleted; the rest never gets a menu. */}
+                  <td className="rf-col-num rf-cell-actions" onClick={(e) => e.stopPropagation()}>
+                    {canDeleteInvoice(i) && (
+                      <Menu label={`Actions for invoice ${i.external_id}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
+                        {(close) => (
+                          <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(i) }}>
+                            <IconTrash />Delete invoice
+                          </button>
+                        )}
+                      </Menu>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -73,7 +94,8 @@ export function InvoicesTab({ companyId }: { companyId: number }) {
       )}
 
       {open !== null && <InvoiceDetail companyId={companyId} id={open} onClose={() => setOpen(null)} />}
-      {creating && <CreateInvoice companyId={companyId} onClose={() => setCreating(false)} />}
+      {creating && <InvoiceFormModal companyId={companyId} onClose={() => setCreating(false)} />}
+      {deleting && <DeleteInvoiceModal companyId={companyId} invoice={deleting} onClose={() => setDeleting(null)} onDeleted={onDeleted} />}
     </div>
   )
 }
@@ -105,46 +127,6 @@ function InvoiceDetail({ companyId, id, onClose }: { companyId: number; id: numb
           {i.journal && <pre className="journal">{i.journal}</pre>}
         </div>
       )}
-    </Modal>
-  )
-}
-
-function CreateInvoice({ companyId, onClose }: { companyId: number; onClose: () => void }) {
-  const create = useCreateInvoice(companyId)
-  const [text, setText] = useState(JSON.stringify(SAMPLE, null, 2))
-  const [parseError, setParseError] = useState('')
-
-  function send() {
-    try {
-      const body = JSON.parse(text)
-      setParseError('')
-      create.mutate(body, { onSuccess: onClose })
-    } catch {
-      setParseError('This is not valid JSON.')
-    }
-  }
-
-  return (
-    <Modal
-      title="Fiscalize invoice"
-      onClose={onClose}
-      foot={
-        <>
-          <button className="rf-btn rf-btn--secondary" onClick={onClose}>Cancel</button>
-          <button className="rf-btn rf-btn--primary" disabled={create.isPending} aria-busy={create.isPending} onClick={send}>
-            {create.isPending ? 'Sending to TaxCore…' : 'Fiscalize invoice'}
-          </button>
-        </>
-      }
-    >
-      <div className="form" style={{ maxWidth: 'none' }}>
-        <p className="rf-muted rf-sm" style={{ margin: 0 }}>
-          Sends a real invoice to TaxCore for this company. Resending the same <span className="rf-mono">external_id</span> with the same data returns the saved invoice.
-        </p>
-        <Field label="Invoice JSON" error={parseError || (create.error ? (create.error as Error).message : undefined)}>
-          <textarea className="rf-textarea rf-input--mono" rows={16} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-        </Field>
-      </div>
     </Modal>
   )
 }
