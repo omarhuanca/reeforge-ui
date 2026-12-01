@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../authContext'
 import { errorMessage } from '../api/client'
 import { Brand } from '../components/BrandMark'
@@ -41,6 +42,7 @@ export function LoginPage() {
         <button className="rf-btn rf-btn--primary rf-btn--lg" disabled={busy} aria-busy={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
+        <Link to="/password/forgot" className="rf-link rf-sm">Forgot your password?</Link>
       </form>
     </div>
   )

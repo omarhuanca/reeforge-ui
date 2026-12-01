@@ -18,7 +18,20 @@ const FILTERS: Array<{ value: '' | InvoiceStatus; label: string }> = [
   { value: 'failed', label: 'Failed' },
 ]
 
-export function InvoicesTab({ companyId, channel, onDeleted }: { companyId: number; channel: Channel; onDeleted: (message: string) => void }) {
+export function InvoicesTab({
+  companyId,
+  channel,
+  onDeleted,
+  canFiscalize,
+  canDelete,
+}: {
+  companyId: number
+  channel: Channel
+  onDeleted: (message: string) => void
+  /** The company Admin and its accountants; never the Super Admin. */
+  canFiscalize: boolean
+  canDelete: boolean
+}) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState<'' | InvoiceStatus>('')
   const [open, setOpen] = useState<number | null>(null)
@@ -42,7 +55,7 @@ export function InvoicesTab({ companyId, channel, onDeleted }: { companyId: numb
         </div>
         <span className="rf-toolbar__spacer" />
         {canFiscalizeByHand(channel) ? (
-          <button className="rf-btn rf-btn--secondary" onClick={() => setCreating(true)}>Fiscalize invoice</button>
+          canFiscalize && <button className="rf-btn rf-btn--secondary" onClick={() => setCreating(true)}>Fiscalize invoice</button>
         ) : (
           <span className="rf-muted rf-sm">Invoices come from Xero: approve them there.</span>
         )}
@@ -75,7 +88,7 @@ export function InvoicesTab({ companyId, channel, onDeleted }: { companyId: numb
                   <td data-label="Created">{formatDate(i.created_at)}</td>
                   {/* Only an invoice TaxCore rejected for good can be deleted; the rest never gets a menu. */}
                   <td className="rf-col-num rf-cell-actions" onClick={(e) => e.stopPropagation()}>
-                    {canDeleteInvoice(i) && (
+                    {canDelete && canDeleteInvoice(i) && (
                       <Menu label={`Actions for invoice ${i.external_id}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
                         {(close) => (
                           <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(i) }}>

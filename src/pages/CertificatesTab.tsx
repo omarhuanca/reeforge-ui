@@ -21,10 +21,13 @@ export function CertificatesTab({
   companyId,
   onUpload,
   onDeleted,
+  canManage,
 }: {
   companyId: number
   onUpload: () => void
   onDeleted: (message: string) => void
+  /** Upload and delete: the company Admin only. */
+  canManage: boolean
 }) {
   const q = useCertificates(companyId)
   const [deleting, setDeleting] = useState<Certificate | null>(null)
@@ -37,15 +40,17 @@ export function CertificatesTab({
         <Empty
           compact
           title="No certificates"
-          text="Upload the .p12 file TaxCore gave you."
-          action={<button className="rf-btn rf-btn--primary" onClick={onUpload}>Upload certificate</button>}
+          text={canManage ? 'Upload the .p12 file TaxCore gave you.' : 'The company Admin uploads the .p12 file TaxCore gave the company.'}
+          action={canManage ? <button className="rf-btn rf-btn--primary" onClick={onUpload}>Upload certificate</button> : undefined}
         />
       )}
       {q.data && q.data.length > 0 && (
         <>
-          <div className="row row--end">
-            <button className="rf-btn rf-btn--secondary" onClick={onUpload}>Upload certificate</button>
-          </div>
+          {canManage && (
+            <div className="row row--end">
+              <button className="rf-btn rf-btn--secondary" onClick={onUpload}>Upload certificate</button>
+            </div>
+          )}
           <div className="rf-table-wrap rf-table-wrap--menus">
             <table className="rf-table rf-table--stack">
               <thead>
@@ -63,13 +68,15 @@ export function CertificatesTab({
                     <td data-label="Status">{certBadge(c)}</td>
                     <td data-label="Valid until">{formatDate(c.valid_to)}</td>
                     <td className="rf-col-num rf-cell-actions">
-                      <Menu label={`Actions for certificate ${c.uid}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
-                        {(close) => (
-                          <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
-                            <IconTrash />Delete certificate
-                          </button>
-                        )}
-                      </Menu>
+                      {canManage && (
+                        <Menu label={`Actions for certificate ${c.uid}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
+                          {(close) => (
+                            <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
+                              <IconTrash />Delete certificate
+                            </button>
+                          )}
+                        </Menu>
+                      )}
                     </td>
                   </tr>
                 ))}

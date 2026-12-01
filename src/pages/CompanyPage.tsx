@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useCompany, useXeroPending } from '../api/hooks'
+import { ActivityTable } from './ActivityTable'
 import { Badge, ErrorAlert, Skeleton } from '../components/ui'
 import { formatDate, pendingHeadline } from '../format'
 import { CompanyForm } from './CompaniesPage'
@@ -11,9 +12,11 @@ import { tabsFor, visibleTab, type CompanyTab } from './channels'
 import { UploadCertificateModal } from './UploadCertificateModal'
 import { CHANNELS } from '../api/types'
 import { XeroTab } from './XeroTab'
+import { UsersTab } from './UsersTab'
+import { can } from '../permissions'
 
 type Tab = CompanyTab
-const LABEL: Record<Tab, string> = { invoices: 'Invoices', certificates: 'Certificates', xero: 'Xero' }
+const LABEL: Record<Tab, string> = { invoices: 'Invoices', certificates: 'Certificates', xero: 'Xero', users: 'Users', activity: 'Activity' }
 
 export function CompanyPage() {
   const id = Number(useParams().id)
@@ -41,8 +44,10 @@ export function CompanyPage() {
 
   const company = q.data
   const needsCertificate = !company.has_usable_certificate
-  const tabs = tabsFor(company.channel)
-  const tab = visibleTab(picked, company.channel)
+  const withUsers = can(company, 'viewUsers')
+  const withActivity = can(company, 'viewAudit')
+  const tabs = tabsFor(company.channel, withUsers, withActivity)
+  const tab = visibleTab(picked, company.channel, withUsers, withActivity)
   const channelLabel = CHANNELS.find((c) => c.value === company.channel)?.label
 
   return (
@@ -59,15 +64,15 @@ export function CompanyPage() {
         </div>
         {/* One primary action, and it follows the situation. */}
         <div className="row">
-          <button className="rf-btn rf-btn--secondary" onClick={() => setSwitching(true)}>Change channel</button>
-          <button className="rf-btn rf-btn--secondary" onClick={() => setRenaming(true)}>Rename company</button>
-          {needsCertificate && <button className="rf-btn rf-btn--primary" onClick={() => setUploading(true)}>Upload certificate</button>}
+          {can(company, 'changeChannel') && <button className="rf-btn rf-btn--secondary" onClick={() => setSwitching(true)}>Change channel</button>}
+          {can(company, 'update') && <button className="rf-btn rf-btn--secondary" onClick={() => setRenaming(true)}>Rename company</button>}
+          {needsCertificate && can(company, 'manageCertificates') && <button className="rf-btn rf-btn--primary" onClick={() => setUploading(true)}>Upload certificate</button>}
         </div>
       </div>
 
       {needsCertificate && (
         <div className="rf-alert rf-alert--warning">
-          <div><strong>No usable certificate.</strong> Upload a valid TaxCore certificate before invoices can be fiscalized.</div>
+          <div><strong>No usable certificate.</strong> {can(company, 'manageCertificates') ? 'Upload a valid TaxCore certificate before invoices can be fiscalized.' : 'The company Admin must upload a valid TaxCore certificate before invoices can be fiscalized.'}</div>
         </div>
       )}
 
@@ -96,9 +101,11 @@ export function CompanyPage() {
         ))}
       </div>
 
-      {tab === 'invoices' && <InvoicesTab companyId={id} channel={company.channel} onDeleted={setToast} />}
-      {tab === 'certificates' && <CertificatesTab companyId={id} onUpload={() => setUploading(true)} onDeleted={setToast} />}
-      {tab === 'xero' && <XeroTab companyId={id} />}
+      {tab === 'invoices' && <InvoicesTab companyId={id} channel={company.channel} onDeleted={setToast} canFiscalize={can(company, 'fiscalize')} canDelete={can(company, 'deleteInvoice')} />}
+      {tab === 'certificates' && <CertificatesTab companyId={id} onUpload={() => setUploading(true)} onDeleted={setToast} canManage={can(company, 'manageCertificates')} />}
+      {tab === 'xero' && <XeroTab companyId={id} canConnect={can(company, 'connectXero')} canConfigure={can(company, 'manageXero')} canDisconnect={can(company, 'disconnectXero')} />}
+      {tab === 'users' && <UsersTab company={company} onDone={setToast} />}
+      {tab === 'activity' && <ActivityTable companyId={id} />}
 
       {switching && <ChannelModal company={company} onClose={() => setSwitching(false)} onChanged={setToast} />}
       {renaming && <CompanyForm company={company} onClose={() => setRenaming(false)} />}

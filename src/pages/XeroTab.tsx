@@ -6,7 +6,9 @@ import { Badge, ErrorAlert, Field, Modal, Skeleton } from '../components/ui'
 import { formatDate, parseTaxLabels, stringifyTaxLabels } from '../format'
 import { ConnectXeroModal } from './ConnectXeroModal'
 
-export function XeroTab({ companyId }: { companyId: number }) {
+type XeroPermissions = { canConnect: boolean; canConfigure: boolean; canDisconnect: boolean }
+
+export function XeroTab({ companyId, ...perms }: { companyId: number } & XeroPermissions) {
   const q = useXero(companyId)
   // The modal lives here, not in the children: connecting swaps NotConnected for Connected,
   // and it has to stay open to show the outcome.
@@ -15,25 +17,29 @@ export function XeroTab({ companyId }: { companyId: number }) {
   if (q.isError) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
   return (
     <>
-      {q.data ? <Connected companyId={companyId} conn={q.data} onConnect={() => setConnecting(true)} /> : <NotConnected onConnect={() => setConnecting(true)} />}
+      {q.data
+        ? <Connected companyId={companyId} conn={q.data} onConnect={() => setConnecting(true)} {...perms} />
+        : <NotConnected onConnect={() => setConnecting(true)} canConnect={perms.canConnect} />}
       {connecting && <ConnectXeroModal companyId={companyId} onClose={() => setConnecting(false)} />}
     </>
   )
 }
 
-function NotConnected({ onConnect }: { onConnect: () => void }) {
+function NotConnected({ onConnect, canConnect }: { onConnect: () => void; canConnect: boolean }) {
   return (
     <div className="rf-panel rf-panel__body stack" style={{ gap: 12 }}>
       <div className="row"><h2 style={{ margin: 0 }}>Xero</h2><Badge cls="rf-badge--neutral">Not connected</Badge></div>
       <p className="rf-muted" style={{ margin: 0 }}>
-        Connect the company's Xero organisation here, or send the accountant a one-time link to do it.
+        {canConnect
+          ? "Connect the company's Xero organisation here, or send the accountant a one-time link to do it."
+          : "The company Admin connects the company's Xero organisation."}
       </p>
-      <div><button className="rf-btn rf-btn--primary" onClick={onConnect}>Connect Xero</button></div>
+      {canConnect && <div><button className="rf-btn rf-btn--primary" onClick={onConnect}>Connect Xero</button></div>}
     </div>
   )
 }
 
-function Connected({ companyId, conn, onConnect }: { companyId: number; conn: XeroConnection; onConnect: () => void }) {
+function Connected({ companyId, conn, onConnect, canConnect, canConfigure, canDisconnect }: { companyId: number; conn: XeroConnection; onConnect: () => void } & XeroPermissions) {
   const pending = useXeroPending(companyId, true)
   const disconnect = useXeroDisconnect(companyId)
   const [confirm, setConfirm] = useState(false)
@@ -46,13 +52,15 @@ function Connected({ companyId, conn, onConnect }: { companyId: number; conn: Xe
           {conn.configured ? <Badge cls="rf-badge--success">Connected</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}
         </div>
         <p className="rf-muted rf-sm" style={{ margin: 0 }}>Connected {formatDate(conn.connected_at)} · last reconciled {formatDate(conn.reconciled_at)}</p>
-        <div className="row">
-          <button className="rf-btn rf-btn--secondary rf-btn--sm" onClick={onConnect}>Reconnect Xero</button>
-          <button className="rf-btn rf-btn--danger-ghost rf-btn--sm" onClick={() => setConfirm(true)}>Disconnect Xero</button>
-        </div>
+        {(canConnect || canDisconnect) && (
+          <div className="row">
+            {canConnect && <button className="rf-btn rf-btn--secondary rf-btn--sm" onClick={onConnect}>Reconnect Xero</button>}
+            {canDisconnect && <button className="rf-btn rf-btn--danger-ghost rf-btn--sm" onClick={() => setConfirm(true)}>Disconnect Xero</button>}
+          </div>
+        )}
       </div>
 
-      <MappingForm key={JSON.stringify([conn.tax_labels, conn.payment_type])} companyId={companyId} conn={conn} />
+      <MappingForm key={JSON.stringify([conn.tax_labels, conn.payment_type])} companyId={companyId} conn={conn} readOnly={!canConfigure} />
 
       <div className="stack" style={{ gap: 8 }}>
         <h2 style={{ margin: 0 }}>Waiting on Xero documents</h2>
@@ -99,7 +107,7 @@ function Connected({ companyId, conn, onConnect }: { companyId: number; conn: Xe
   )
 }
 
-function MappingForm({ companyId, conn }: { companyId: number; conn: XeroConnection }) {
+function MappingForm({ companyId, conn, readOnly }: { companyId: number; conn: XeroConnection; readOnly: boolean }) {
   const save = useXeroSettings(companyId)
   const [labels, setLabels] = useState(stringifyTaxLabels(conn.tax_labels))
   const [payment, setPayment] = useState(conn.payment_type ?? 'Other')
@@ -116,16 +124,18 @@ function MappingForm({ companyId, conn }: { companyId: number; conn: XeroConnect
     <form className="rf-panel rf-panel__body form" onSubmit={submit}>
       <h2 style={{ margin: 0 }}>Invoice mapping</h2>
       <Field label="Tax labels" help="One per line: Xero tax type = TaxCore label, e.g. OUTPUT=A">
-        <textarea className="rf-textarea rf-input--mono" rows={5} value={labels} onChange={(e) => setLabels(e.target.value)} spellCheck={false} />
+        <textarea className="rf-textarea rf-input--mono" rows={5} value={labels} onChange={(e) => setLabels(e.target.value)} spellCheck={false} readOnly={readOnly} />
       </Field>
       <Field label="Payment type for unpaid invoices">
-        <select className="rf-select" value={payment} onChange={(e) => setPayment(e.target.value)}>
+        <select className="rf-select" value={payment} onChange={(e) => setPayment(e.target.value)} disabled={readOnly}>
           {XERO_PAYMENT_TYPES.map((p) => <option key={p}>{p}</option>)}
         </select>
       </Field>
       {errs.map((m) => <div key={m} className="rf-alert rf-alert--danger">{m}</div>)}
       {saved && <div className="rf-alert rf-alert--success">Settings saved.</div>}
-      <div><button className="rf-btn rf-btn--primary" disabled={save.isPending} aria-busy={save.isPending}>{save.isPending ? 'Saving…' : 'Save settings'}</button></div>
+      {readOnly
+        ? <p className="rf-muted rf-sm" style={{ margin: 0 }}>Only the company Admin and its accountants change the mapping.</p>
+        : <div><button className="rf-btn rf-btn--primary" disabled={save.isPending} aria-busy={save.isPending}>{save.isPending ? 'Saving…' : 'Save settings'}</button></div>}
     </form>
   )
 }
