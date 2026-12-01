@@ -267,6 +267,18 @@ export function useXeroSettings(companyId: number) {
   })
 }
 
+/** "Sync now" (G-19): looks in Xero for documents not fiscalized yet; they are fiscalized in the background. */
+export function useXeroSync(companyId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ data: { queued: number } }>(`/companies/${companyId}/xero/sync`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['xero', companyId] }) // last reconciled
+      qc.invalidateQueries({ queryKey: ['xero-pending', companyId] })
+    },
+  })
+}
+
 export function useXeroDisconnect(companyId: number) {
   const qc = useQueryClient()
   return useMutation({

@@ -35,6 +35,7 @@ export type Ability =
   | 'manageXero'
   | 'connectXero'
   | 'disconnectXero'
+  | 'reconcileXero'
   | 'viewUsers'
   | 'manageUsers'
   | 'changeRoles'
