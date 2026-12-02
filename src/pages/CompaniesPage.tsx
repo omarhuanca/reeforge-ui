@@ -4,11 +4,12 @@ import { useCompanies, useDeleteCompany, useMe, useSaveCompany } from '../api/ho
 import { can, canCreateCompanies } from '../permissions'
 import { ApiError, errorMessage } from '../api/client'
 import { CHANNELS, type Channel, type Company } from '../api/types'
-import { IconEdit, IconMore, IconTrash, IconUpload } from '../components/icons'
+import { IconArchive, IconEdit, IconMore, IconTrash, IconUpload } from '../components/icons'
 import { Menu } from '../components/Menu'
 import { Badge, Empty, ErrorAlert, Field, Modal, Pager, Skeleton } from '../components/ui'
 import { formatDate } from '../format'
 import { UploadCertificateModal } from './UploadCertificateModal'
+import { ArchiveCompanyModal } from './ArchiveCompanyModal'
 
 export function CompaniesPage() {
   const [page, setPage] = useState(1)
@@ -18,6 +19,7 @@ export function CompaniesPage() {
   const [renaming, setRenaming] = useState<Company | null>(null)
   const [uploading, setUploading] = useState<Company | null>(null)
   const [deleting, setDeleting] = useState<Company | null>(null)
+  const [archiving, setArchiving] = useState<Company | null>(null)
   const [toast, setToast] = useState('')
 
   useEffect(() => {
@@ -58,13 +60,16 @@ export function CompaniesPage() {
             <tbody>
               {q.data.data.map((c) => (
                 <tr key={c.id}>
-                  <td className="rf-cell-title"><Link className="rf-link" to={`/companies/${c.id}`}>{c.business_name}</Link></td>
+                  <td className="rf-cell-title">
+                    <Link className="rf-link" to={`/companies/${c.id}`}>{c.business_name}</Link>
+                    {c.archived_at && <> <Badge cls="rf-badge--neutral">Archived</Badge></>}
+                  </td>
                   <td data-label="Channel">{CHANNELS.find((x) => x.value === c.channel)?.label ?? '–'}</td>
                   <td data-label="Certificate">{c.has_usable_certificate ? <Badge cls="rf-badge--success">Valid</Badge> : <Badge cls="rf-badge--warning">Needs setup</Badge>}</td>
                   <td data-label="Created">{formatDate(c.created_at)}</td>
                   <td className="rf-col-num rf-cell-actions">
                     {/* Only the actions this user may take here; no menu at all if none. */}
-                    {(can(c, 'manageCertificates') || can(c, 'update') || can(c, 'delete')) && (
+                    {(can(c, 'manageCertificates') || can(c, 'update') || can(c, 'archive') || can(c, 'delete')) && (
                       <Menu label={`Actions for ${c.business_name}`} buttonClass="rf-btn rf-btn--ghost rf-icon-btn rf-btn--sm" trigger={<IconMore />}>
                         {(close) => (
                           <>
@@ -78,13 +83,16 @@ export function CompaniesPage() {
                                 <IconEdit />Rename company
                               </button>
                             )}
+                            {(can(c, 'archive') || can(c, 'delete')) && <div className="rf-menu__sep" role="separator" />}
+                            {can(c, 'archive') && (
+                              <button type="button" className="rf-menu__item" role="menuitem" onClick={() => { close(); setArchiving(c) }}>
+                                <IconArchive />{c.archived_at ? 'Reactivate company' : 'Archive company'}
+                              </button>
+                            )}
                             {can(c, 'delete') && (
-                              <>
-                                <div className="rf-menu__sep" role="separator" />
-                                <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
-                                  <IconTrash />Delete company
-                                </button>
-                              </>
+                              <button type="button" className="rf-menu__item rf-menu__item--danger" role="menuitem" onClick={() => { close(); setDeleting(c) }}>
+                                <IconTrash />Delete company
+                              </button>
                             )}
                           </>
                         )}
@@ -103,6 +111,7 @@ export function CompaniesPage() {
       {renaming && <CompanyForm company={renaming} onClose={() => setRenaming(null)} />}
       {uploading && <UploadCertificateModal companyId={uploading.id} onClose={() => setUploading(null)} onUploaded={() => setToast('Certificate uploaded')} />}
       {deleting && <DeleteCompany company={deleting} onClose={() => setDeleting(null)} />}
+      {archiving && <ArchiveCompanyModal company={archiving} onClose={() => setArchiving(null)} onDone={setToast} />}
       {toast && <div className="rf-toast toast-fixed" role="status">{toast}</div>}
     </div>
   )
@@ -174,8 +183,18 @@ function DeleteCompany({ company, onClose }: { company: Company; onClose: () => 
         </>
       }
     >
-      <p>This permanently deletes the company, its certificates and all of its invoices. It cannot be undone.</p>
-      {del.isError && <ErrorAlert error={del.error} />}
+      <div className="stack" style={{ gap: 12 }}>
+        <p style={{ margin: 0 }}>This permanently deletes the company, its certificates and all of its invoices. It cannot be undone.</p>
+        <p className="rf-muted rf-sm" style={{ margin: 0 }}>
+          Only a company that never fiscalized an invoice can be deleted, or one archived more than 5 years after its last fiscalized invoice. Otherwise archive it: its records must be kept for an audit.
+        </p>
+        {/* A 409 is an expected refusal (fiscal records to keep, or invoices to resend): say why, without the generic failure wording. */}
+        {del.error instanceof ApiError && del.error.status === 409 ? (
+          <div className="rf-alert rf-alert--warning" role="alert"><div>{del.error.message}</div></div>
+        ) : (
+          del.isError && <ErrorAlert error={del.error} />
+        )}
+      </div>
     </Modal>
   )
 }

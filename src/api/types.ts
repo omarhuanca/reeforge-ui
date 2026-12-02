@@ -29,6 +29,7 @@ export type Ability =
   | 'update'
   | 'changeChannel'
   | 'delete'
+  | 'archive'
   | 'manageCertificates'
   | 'fiscalize'
   | 'deleteInvoice'
@@ -47,6 +48,8 @@ export interface Company {
   channel: Channel
   has_usable_certificate: boolean
   created_at: string
+  /** When the Super Admin archived it; null if active. Archived = read-only, no fiscalizing, only the Super Admin sees it. */
+  archived_at: string | null
   /** Your role here; null for the Super Admin, who is not a member. */
   role: Role | null
   abilities: Ability[]

@@ -5,6 +5,8 @@ describe('activity', () => {
   it('names known actions and keeps unknown ones readable', () => {
     expect(actionLabel('invoice.fiscalized')).toBe('Invoice fiscalized')
     expect(actionLabel('user.role_changed')).toBe('Role changed')
+    expect(actionLabel('company.archived')).toBe('Company archived')
+    expect(actionLabel('company.unarchived')).toBe('Company reactivated')
     expect(actionLabel('invoice.voided_by_admin')).toBe('Invoice voided by admin')
     expect(actionLabel('constructor')).toBe('Constructor')
     expect(actionLabel('')).toBe('Unknown action')

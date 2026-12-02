@@ -11,6 +11,8 @@ const ACTIONS: Record<string, string> = {
   'company.created': 'Company created',
   'company.renamed': 'Company renamed',
   'company.channel_changed': 'Channel changed',
+  'company.archived': 'Company archived',
+  'company.unarchived': 'Company reactivated',
   'company.deleted': 'Company deleted',
   'certificate.uploaded': 'Certificate uploaded',
   'certificate.deleted': 'Certificate deleted',

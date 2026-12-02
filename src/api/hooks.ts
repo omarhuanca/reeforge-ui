@@ -124,6 +124,19 @@ export function useDeleteCompany() {
   })
 }
 
+/** Archive (true) or reactivate (false) a company; Super Admin only (G-07). Archiving also disconnects Xero. */
+export function useArchiveCompany(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (archive: boolean) => api<{ data: Company }>(`/companies/${id}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['company', id] })
+      qc.invalidateQueries({ queryKey: ['xero', id] })
+    },
+  })
+}
+
 // ---- Certificates
 export const useCertificates = (companyId: number) =>
   useQuery({
