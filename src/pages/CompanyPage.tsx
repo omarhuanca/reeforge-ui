@@ -13,6 +13,7 @@ import { UploadCertificateModal } from './UploadCertificateModal'
 import { CHANNELS } from '../api/types'
 import { XeroTab } from './XeroTab'
 import { UsersTab } from './UsersTab'
+import { ArchiveCompanyModal } from './ArchiveCompanyModal'
 import { can } from '../permissions'
 
 type Tab = CompanyTab
@@ -30,6 +31,7 @@ export function CompanyPage() {
   const [renaming, setRenaming] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [uploading, setUploading] = useState(params.get('upload') === '1')
+  const [archiving, setArchiving] = useState(false)
   const [toast, setToast] = useState('')
 
   // A finished action is confirmed with a toast that disappears after 5 seconds.
@@ -43,7 +45,9 @@ export function CompanyPage() {
   if (q.isError || !q.data) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
 
   const company = q.data
-  const needsCertificate = !company.has_usable_certificate
+  const archived = company.archived_at !== null
+  // An archived company does not fiscalize: a missing certificate is not something to fix.
+  const needsCertificate = !company.has_usable_certificate && !archived
   const withUsers = can(company, 'viewUsers')
   const withActivity = can(company, 'viewAudit')
   const tabs = tabsFor(company.channel, withUsers, withActivity)
@@ -59,6 +63,7 @@ export function CompanyPage() {
           <p className="row rf-muted rf-sm" style={{ margin: 0 }}>
             {needsCertificate ? <Badge cls="rf-badge--warning">Certificate: needs setup</Badge> : <Badge cls="rf-badge--success">Certificate: valid</Badge>}
             <Badge cls="rf-badge--neutral">Channel: {channelLabel}</Badge>
+            {archived && <Badge cls="rf-badge--neutral">Archived</Badge>}
             <span>Created {formatDate(company.created_at)}</span>
           </p>
         </div>
@@ -67,8 +72,19 @@ export function CompanyPage() {
           {can(company, 'changeChannel') && <button className="rf-btn rf-btn--secondary" onClick={() => setSwitching(true)}>Change channel</button>}
           {can(company, 'update') && <button className="rf-btn rf-btn--secondary" onClick={() => setRenaming(true)}>Rename company</button>}
           {needsCertificate && can(company, 'manageCertificates') && <button className="rf-btn rf-btn--primary" onClick={() => setUploading(true)}>Upload certificate</button>}
+          {can(company, 'archive') && (
+            <button className={archived ? 'rf-btn rf-btn--primary' : 'rf-btn rf-btn--secondary'} onClick={() => setArchiving(true)}>
+              {archived ? 'Reactivate company' : 'Archive company'}
+            </button>
+          )}
         </div>
       </div>
+
+      {archived && (
+        <div className="rf-alert rf-alert--info" role="status">
+          <div><strong>Archived {formatDate(company.archived_at!)}.</strong> Read-only: it does not fiscalize and its users no longer see it. Its records are kept for an audit.</div>
+        </div>
+      )}
 
       {needsCertificate && (
         <div className="rf-alert rf-alert--warning">
@@ -109,6 +125,7 @@ export function CompanyPage() {
 
       {switching && <ChannelModal company={company} onClose={() => setSwitching(false)} onChanged={setToast} />}
       {renaming && <CompanyForm company={company} onClose={() => setRenaming(false)} />}
+      {archiving && <ArchiveCompanyModal company={company} onClose={() => setArchiving(false)} onDone={setToast} />}
       {uploading && <UploadCertificateModal companyId={id} onClose={() => setUploading(false)} onUploaded={() => { setToast('Certificate uploaded'); setTab('certificates') }} />}
       {toast && <div className="rf-toast toast-fixed" role="status">{toast}</div>}
     </div>
